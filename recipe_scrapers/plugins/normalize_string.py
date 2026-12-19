@@ -6,7 +6,6 @@ from recipe_scrapers.settings import settings
 from .._utils import normalize_string
 from ._interface import PluginInterface
 
-logging.basicConfig()
 logger = logging.getLogger(__name__)
 
 

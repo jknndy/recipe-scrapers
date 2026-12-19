@@ -4,7 +4,6 @@ import logging
 from recipe_scrapers.plugins._interface import PluginInterface
 from recipe_scrapers.settings import settings
 
-logging.basicConfig()
 logger = logging.getLogger(__name__)
 
 

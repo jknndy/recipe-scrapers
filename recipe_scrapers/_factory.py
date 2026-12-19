@@ -5,7 +5,6 @@ from ._exceptions import OpenGraphException
 from ._utils import get_host_name
 from typing import Optional
 
-logging.basicConfig()
 logger = logging.getLogger(__name__)
 
 
