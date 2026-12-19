@@ -120,4 +120,4 @@ class SchemaScraperFactory:
         logger.info(
             "The website seems not to have schema.org metadata. Attempting to return simple info from OpenGraph."
         )
-        return cls.OpenGraphScraper(html=html, url=url)
+        return cls.OpenGraphScraper(html=html, url=url, best_image=best_image)
