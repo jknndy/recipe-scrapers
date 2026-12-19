@@ -251,3 +251,190 @@ class TestBestImageSelection(unittest.TestCase):
         self.assertTrue(
             BestImagePlugin._is_junk_url("https://images.example.com/media/icon.jpg")
         )
+
+
+class TestBestImageHelpers(unittest.TestCase):
+    def test_blank_and_thumbnail_schema_entries(self):
+        self.assertEqual([], list(BestImagePlugin._normalize_entries("   ")))
+        self.assertEqual(
+            [
+                {
+                    "url": "https://images.example.com/thumb.jpg",
+                    "width": None,
+                    "height": None,
+                }
+            ],
+            list(
+                BestImagePlugin._normalize_entries(
+                    {
+                        "thumbnailUrl": [
+                            None,
+                            "  ",
+                            "https://images.example.com/thumb.jpg",
+                            "https://images.example.com/thumb.jpg",
+                        ]
+                    }
+                )
+            ),
+        )
+        self.assertEqual(
+            ["https://images.example.com/thumb-one.jpg"],
+            [
+                item["url"]
+                for item in BestImagePlugin._normalize_entries(
+                    {"thumbnailUrl": "https://images.example.com/thumb-one.jpg"}
+                )
+            ],
+        )
+
+    def test_twitter_size_tags_before_the_image_url_are_kept(self):
+        html = recipe_page(
+            '"https://images.example.com/schema-400x400.jpg"',
+            '<meta name="twitter:image:width" content="1200">'
+            '<meta name="twitter:image:height" content="800">'
+            '<meta name="twitter:image" content="https://images.example.com/twitter.jpg">',
+        )
+        scraper = SchemaScraperFactory.generate(
+            html=html, url="https://recipe.test/best-image"
+        )
+        self.assertEqual("https://images.example.com/twitter.jpg", scraper.image())
+
+    def test_meta_collection_skips_a_scraper_without_soup(self):
+        candidates = {}
+        BestImagePlugin._collect_meta_image_candidates(object(), candidates, "")
+        self.assertEqual({}, candidates)
+
+    def test_url_and_dimension_edge_cases(self):
+        self.assertIsNone(BestImagePlugin._merge_candidate({}, None, "schema"))
+        self.assertEqual("", BestImagePlugin._resolve_base_url(""))
+        self.assertEqual(
+            "https://cdn.example.com/photo.jpg",
+            BestImagePlugin._resolve_base_url("//cdn.example.com/photo.jpg"),
+        )
+        self.assertIsNone(BestImagePlugin._normalize_url(None))
+        self.assertIsNone(BestImagePlugin._normalize_url("mailto:cook@example.com"))
+        self.assertEqual(0, BestImagePlugin._source_priority(set()))
+        self.assertIsNone(BestImagePlugin._parse_dimension("wide"))
+        self.assertEqual(1200, BestImagePlugin._parse_dimension({"maxValue": "1200px"}))
+        self.assertIsNone(BestImagePlugin._parse_dimension({"unit": "px"}))
+        self.assertIsNone(BestImagePlugin._parse_dimension(["1200"]))
+        self.assertEqual(
+            (None, None), BestImagePlugin._extract_transform_dimensions("")
+        )
+        self.assertIsNone(BestImagePlugin._extract_filename_dimensions(""))
+        self.assertIsNone(
+            BestImagePlugin._extract_filename_dimensions(
+                "https://cdn.example.com/photo-20x20.jpg"
+            )
+        )
+        self.assertIsNone(
+            BestImagePlugin._extract_filename_dimensions(
+                "https://cdn.example.com/1500x00/photo.jpg"
+            )
+        )
+        self.assertEqual("", BestImagePlugin._image_identity(""))
+        self.assertEqual(
+            (1200, 630),
+            BestImagePlugin._extract_dimensions_from_url(
+                "https://cdn.example.com/photo.jpg?w=1200&h=630"
+            ),
+        )
+        self.assertEqual(
+            (800, 600),
+            BestImagePlugin._extract_dimensions_from_url(
+                "https://cdn.example.com/photo-800x600.jpg"
+            ),
+        )
+        self.assertIsNone(
+            BestImagePlugin._extract_dimensions_from_url(
+                "https://cdn.example.com/photo.jpg"
+            )
+        )
+        candidate = {
+            "url": "https://cdn.example.com/photo-800x600.jpg",
+            "width": 800,
+            "height": None,
+        }
+        self.assertEqual((800, 600), BestImagePlugin._ensure_dimensions(candidate))
+
+    def test_selection_tiebreaks_and_legacy_score(self):
+        self.assertEqual(
+            0,
+            BestImagePlugin._compare_rank_size(
+                {"rank_width": 800, "rank_height": 800},
+                {"rank_width": 800, "rank_height": 800},
+            ),
+        )
+        self.assertEqual(
+            -1,
+            BestImagePlugin._compare_rank_size(
+                {"rank_width": None, "rank_height": None},
+                {"rank_width": 900, "rank_height": 600},
+            ),
+        )
+        self.assertEqual(
+            1,
+            BestImagePlugin._compare_known_size(
+                {"width": None, "height": 900},
+                {"width": None, "height": 600},
+            ),
+        )
+        self.assertTrue(
+            BestImagePlugin._is_better_tiebreak(
+                {
+                    "url": "https://images.example.com/photo.jpg",
+                    "sources": {"schema"},
+                    "order": 1,
+                },
+                {
+                    "url": "http://images.example.com/photo.jpg",
+                    "sources": {"schema"},
+                    "order": 0,
+                },
+            )
+        )
+        self.assertTrue(
+            BestImagePlugin._is_better_tiebreak(
+                {
+                    "url": "https://images.example.com/photo.jpg",
+                    "sources": {"schema"},
+                    "order": 1,
+                },
+                {
+                    "url": "https://images.example.com/photo.jpg?a=1?b=2",
+                    "sources": {"schema"},
+                    "order": 0,
+                },
+            )
+        )
+        self.assertTrue(
+            BestImagePlugin._url_has_size_transform(
+                "https://images.example.com/photo.jpg?w=1200"
+            )
+        )
+        self.assertTrue(
+            BestImagePlugin._url_has_size_transform(
+                "https://images.example.com/photo-500x500.jpg"
+            )
+        )
+        self.assertTrue(
+            BestImagePlugin._url_has_size_transform(
+                "https://media.example.com/tip/lg/photo.jpg"
+            )
+        )
+        self.assertEqual(
+            (-1, 0, 0, 2),
+            BestImagePlugin._score_candidate(
+                {"url": "https://images.example.com/logo.png", "order": 2}
+            ),
+        )
+        self.assertEqual(
+            (480000, 2, 1, -1),
+            BestImagePlugin._score_candidate(
+                {
+                    "url": "https://images.example.com/photo-800x600.jpg",
+                    "sources": {"schema"},
+                    "order": 1,
+                }
+            ),
+        )
